@@ -1,0 +1,52 @@
+name: Publicar JAR direto V18.12 R3
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/publish-preview-jar.yml'
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48979409059'
+          name: JoJo-V18.12-Forge-1.16.5-CONTROLES-EXPERIMENTAL
+          path: artifact
+      - name: Verify actual Forge mod and prepare direct download
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile, re, hashlib, shutil
+          jars=list(pathlib.Path('artifact').rglob('*.jar'))
+          assert len(jars)==1,jars
+          j=jars[0]
+          with zipfile.ZipFile(j) as z:
+              assert z.testzip() is None
+              metadata=z.read('META-INF/mods.toml').decode()
+              assert re.search(r'modId\s*=\s*"jojomod"',metadata)
+              assert '[1.16.5]' in metadata and 'javafml' in metadata
+              assert 'br/astra/jojo/port/forge/PreviewItems.class' in z.namelist()
+              entry=z.read('br/astra/jojo/port/forge/JoJoPort.class')
+              assert b'Lnet/minecraftforge/fml/common/Mod;' in entry
+              assert j.stat().st_size>40000000
+              print(metadata)
+          pathlib.Path('release').mkdir()
+          out=pathlib.Path('release/JoJoBizarreSurvival-Forge-1.16.5-V18.12-R3.jar')
+          shutil.copyfile(j,out)
+          pathlib.Path(str(out)+'.sha256').write_text(hashlib.sha256(out.read_bytes()).hexdigest()+'  '+out.name+'\n')
+          print('Verified direct JAR:',out,out.stat().st_size)
+          PY
+      - name: Publish raw JAR without outer ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=preview-v18.12-r3
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "JoJo Forge 1.16.5 V18.12 R3 — experimental" --notes "JAR direto da compilacao 48979409059. Forge 36.2.39 ou superior da serie 36; Minecraft 1.16.5. Recursos preservados e seletores criativos. Ainda sem validacao em jogo. Instale somente o JAR, nao o ZIP de codigo-fonte."
+          fi
