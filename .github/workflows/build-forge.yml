@@ -1,0 +1,62 @@
+name: Build Forge 1.16.5 - V18.12
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'jojo-v1812.part*'
+      - '.github/workflows/build-forge.yml'
+permissions:
+  contents: read
+concurrency:
+  group: forge-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract source
+        shell: bash
+        run: |
+          for p in 01 02 03; do
+            test -f "jojo-v1812.part$p" || { echo "::error::Envie as três partes do projeto V18.12 na raiz do repositório"; exit 1; }
+          done
+          cat jojo-v1812.part01 jojo-v1812.part02 jojo-v1812.part03 > "$RUNNER_TEMP/jojo.zip"
+          echo "1dc8c9326f797a14f4e0f5fd0b3fd2ff96ca2755bc3305d4261b86b1c5eb3f0a  $RUNNER_TEMP/jojo.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/jojo.zip" -d project
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test independent Java core and temporal hooks
+        working-directory: project
+        run: bash test.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '7.3.3'
+      - name: Compile and reobfuscate Forge mod
+        working-directory: project/forge-1.16.5
+        run: |
+          set -o pipefail
+          gradle --no-daemon clean build --stacktrace 2>&1 | tee "$RUNNER_TEMP/forge-build.log"
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Forge-build-log
+          path: ${{ runner.temp }}/forge-build.log
+          if-no-files-found: ignore
+      - name: Upload experimental JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: JoJo-V18.12-Forge-1.16.5-EXPERIMENTAL
+          path: project/forge-1.16.5/build/libs/*.jar
+          if-no-files-found: error
