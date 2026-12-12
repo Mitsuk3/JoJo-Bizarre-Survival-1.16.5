@@ -1,10 +1,11 @@
 name: Build Forge 1.16.5 - V18.12
 on:
   workflow_dispatch:
+  release:
+    types: [published]
   push:
     paths:
       - 'jojo-v1812.part*'
-      - '.github/workflows/build-forge.yml'
 permissions:
   contents: read
 concurrency:
@@ -12,17 +13,21 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: github.event_name != 'release' || github.event.release.tag_name == 'source-v18.12'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Verify and extract source
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          for p in 01 02 03; do
-            test -f "jojo-v1812.part$p" || { echo "::error::Envie as três partes do projeto V18.12 na raiz do repositório"; exit 1; }
-          done
-          cat jojo-v1812.part01 jojo-v1812.part02 jojo-v1812.part03 > "$RUNNER_TEMP/jojo.zip"
+          if [[ -f jojo-v1812.part01 && -f jojo-v1812.part02 && -f jojo-v1812.part03 && "$GITHUB_EVENT_NAME" != release ]]; then
+            cat jojo-v1812.part01 jojo-v1812.part02 jojo-v1812.part03 > "$RUNNER_TEMP/jojo.zip"
+          else
+            gh release download source-v18.12 --repo "$GITHUB_REPOSITORY" --pattern 'JoJo_1.16.5_V18.12_Revisao_31_Poderes.zip' --output "$RUNNER_TEMP/jojo.zip"
+          fi
           echo "1dc8c9326f797a14f4e0f5fd0b3fd2ff96ca2755bc3305d4261b86b1c5eb3f0a  $RUNNER_TEMP/jojo.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/jojo.zip" -d project
       - uses: actions/setup-java@v4
